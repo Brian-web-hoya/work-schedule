@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>萬年曆自動存檔班表</title>
+    <style>
+        :root { --main-green: #d1e7dd; --dark-green: #0f5132; }
+        body { font-family: "Microsoft JhengHei", sans-serif; padding: 20px; background-color: #f8f9fa; }
+        .controls { margin-bottom: 15px; background: white; padding: 15px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        
+        table { border-collapse: collapse; width: 100%; background: white; table-layout: fixed; }
+        th, td { border: 1px solid #acc5b9; padding: 6px; text-align: center; font-size: 14px; min-width: 40px; }
+        
+        .header-green { background-color: var(--main-green); color: var(--dark-green); font-weight: bold; }
+        .col-name { width: 120px; background-color: #fdfdfd; font-weight: bold; }
+        
+        /* 編輯狀態樣式 */
+        [contenteditable="true"] { background-color: #fff; outline: 1px solid #5cb85c; }
+        [contenteditable="false"] { background-color: #f9f9f9; cursor: not-allowed; }
+        
+        .btn { padding: 8px 15px; border: none; border-radius: 4px; cursor: pointer; margin-right: 5px; }
+        .btn-update { background: #5cb85c; color: white; }
+        .btn-admin { background: #6c757d; color: white; }
+        .btn-clear { background: #d9534f; color: white; float: right; }
+        .status-tag { margin-left: 10px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="controls">
+    <strong>📅 班表設定：</strong>
+    <input type="number" id="year" value="2026" style="width: 70px;"> 年
+    <select id="month">
+        <option value="0">1</option><option value="1" selected>2</option>
+        <option value="2">3</option><option value="3">4</option>
+        <option value="4">5</option><option value="5">6</option>
+        <option value="6">7</option><option value="7">8</option>
+        <option value="8">9</option><option value="9">10</option>
+        <option value="10">11</option><option value="11">12</option>
+    </select> 月
+    <button class="btn btn-update" onclick="renderCalendar()">切換月份</button>
+    
+    <button class="btn btn-admin" id="lockBtn" onclick="toggleAdmin()">🔒 解鎖編輯</button>
+    <span id="status" class="status-tag" style="color: #d9534f;">狀態：唯讀</span>
+
+    <button class="btn btn-clear" onclick="clearAllData()">⚠️ 清除全表資料</button>
+</div>
+
+<table id="scheduleTable">
+    <thead>
+        <tr id="dateRow" class="header-green"></tr>
+        <tr id="weekRow" class="header-green"></tr>
+    </thead>
+    <tbody id="staffBody">
+        </tbody>
+</table>
+
+<script>
+    let isAdmin = false;
+    const adminPassword = "123"; // 密碼
+    const rowCount = 10; // 預設顯示 10 位員工
+
+    // 初始化：生成員工列數
+    const staffBody = document.getElementById('staffBody');
+    for (let i = 0; i < rowCount; i++) {
+        let row = staffBody.insertRow();
+        row.id = `row-${i}`;
+        let nameCell = row.insertCell(0);
+        nameCell.className = "col-name";
+    }
+
+    function renderCalendar() {
+        const year = document.getElementById('year').value;
+        const month = document.getElementById('month').value;
+        const dateRow = document.getElementById('dateRow');
+        const weekRow = document.getElementById('weekRow');
+        const daysInMonth = new Date(year, parseInt(month) + 1, 0).getDate();
+        const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+
+        dateRow.innerHTML = '<th class="col-name">日期</th>';
+        weekRow.innerHTML = '<th class="col-name">星期</th>';
+
+        for (let d = 1; d <= daysInMonth; d++) {
+            dateRow.innerHTML += `<td>${parseInt(month) + 1}/${d}</td>`;
+            let dayName = weekDays[new Date(year, month, d).getDay()];
+            weekRow.innerHTML += `<td>${dayName}</td>`;
+        }
+
+        // 更新每一列的格子數
+        Array.from(staffBody.rows).forEach((row, rowIndex) => {
+            while (row.cells.length > 1) { row.deleteCell(1); }
+            for (let d = 1; d <= daysInMonth; d++) {
+                let cell = row.insertCell(-1);
+                cell.id = `cell-${rowIndex}-${d}`;
+                cell.contentEditable = isAdmin;
+                // 當內容改變時觸發存檔
+                cell.oninput = () => saveData(cell.id, cell.innerText);
+            }
+            // 姓名欄位
+            let nameCell = row.cells[0];
+            nameCell.id = `name-${rowIndex}`;
+            nameCell.contentEditable = isAdmin;
+            nameCell.oninput = () => saveData(nameCell.id, nameCell.innerText);
+            
+            loadData(rowIndex, daysInMonth);
+        });
+        updateUI();
+    }
+
+    // 存檔功能
+    function saveData(id, value) {
+        const year = document.getElementById('year').value;
+        const month = document.getElementById('month').value;
+        const storageKey = `roster-${year}-${month}`; // 根據年月區分資料
+        
+        let data = JSON.parse(localStorage.getItem(storageKey)) || {};
+        data[id] = value;
+        localStorage.setItem(storageKey, JSON.stringify(data));
+    }
+
+    // 載入功能
+    function loadData(rowIndex, days) {
+        const year = document.getElementById('year').value;
+        const month = document.getElementById('month').value;
+        const storageKey = `roster-${year}-${month}`;
+        const data = JSON.parse(localStorage.getItem(storageKey)) || {};
+
+        // 載入姓名
+        const nameId = `name-${rowIndex}`;
+        if (data[nameId]) staffBody.rows[rowIndex].cells[0].innerText = data[nameId];
+
+        // 載入班表格子
+        for (let d = 1; d <= days; d++) {
+            const cellId = `cell-${rowIndex}-${d}`;
+            if (data[cellId]) {
+                const cell = document.getElementById(cellId);
+                if (cell) cell.innerText = data[cellId];
+            }
+        }
+    }
+
+    function toggleAdmin() {
+        if (!isAdmin) {
+            if (prompt("請輸入管理密碼：") === adminPassword) {
+                isAdmin = true;
+            } else {
+                alert("密碼錯誤！");
+            }
+        } else {
+            isAdmin = false;
+        }
+        renderCalendar();
+    }
+
+    function updateUI() {
+        const btn = document.getElementById('lockBtn');
+        const status = document.getElementById('status');
+        btn.innerText = isAdmin ? "🔓 鎖定並儲存" : "🔒 解鎖編輯";
+        status.innerText = isAdmin ? "狀態：管理員編輯中" : "狀態：唯讀";
+        status.style.color = isAdmin ? "#5cb85c" : "#d9534f";
+    }
+
+    function clearAllData() {
+        if (confirm("確定要清空「本月份」所有的班表與姓名嗎？此動作無法復原。")) {
+            const year = document.getElementById('year').value;
+            const month = document.getElementById('month').value;
+            localStorage.removeItem(`roster-${year}-${month}`);
+            location.reload();
+        }
+    }
+
+    window.onload = renderCalendar;
+</script>
+</body>
+</html>
